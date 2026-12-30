@@ -9,6 +9,8 @@ android/app/src/main/assets/www/
 *.jks
 *.keystore
 android/keystore.properties
+android/app/google-services.json
+google-services.json
 
 # OS / Editor
 .DS_Store
