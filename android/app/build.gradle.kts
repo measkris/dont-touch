@@ -37,8 +37,8 @@ android {
         applicationId = "id.infiniaworks.donttouch"
         minSdk = 24
         targetSdk = 36
-        versionCode = 52
-        versionName = "3.2.2"
+        versionCode = 53
+        versionName = "3.2.3"
 
         // AdMob App ID is in AndroidManifest.xml (ca-app-pub-9045780182822407~5204943683).
         // Live AdMob Ad Unit IDs (release builds only; debug builds keep Google test IDs!):
