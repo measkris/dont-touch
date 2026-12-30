@@ -852,6 +852,8 @@
       this.nyEventOverlay = document.getElementById('nyEventOverlay');
       this.closeNyEventBtn = document.getElementById('closeNyEventBtn');
       this.nyClaimGiftBtn = document.getElementById('nyClaimGiftBtn');
+      this.nyGiftBox = document.getElementById('nyGiftBox');
+      this._pendingNyGiftOpen = false;
       this.nyOpenClosetBtn = document.getElementById('nyOpenClosetBtn');
       this.nyEventItemsGrid = document.getElementById('nyEventItemsGrid');
       this.nyGiftClaimed = this._loadNyGiftClaimed();
@@ -1507,7 +1509,12 @@
       this._syncNotifDots();
     }
 
+    _isCloudLoggedIn() {
+      return Boolean(this.cloudSession && this.cloudSession.usernameKey);
+    }
+
     _syncNotifDots() {
+      const loggedIn = this._isCloudLoggedIn();
       const hasLiveUnread = Boolean(
         window.DT_LiveOps &&
         typeof window.DT_LiveOps.hasUnreadLiveEvents === 'function' &&
@@ -1517,14 +1524,36 @@
       if (this.nyGiftDot) this.nyGiftDot.classList.toggle('hidden', !hasUnread);
       if (this.nyRowDot) this.nyRowDot.classList.toggle('hidden', this.notifSeen);
       if (this.nyNotifCta) {
-        this.nyNotifCta.textContent = this.nyGiftClaimed ? 'VIEW' : 'GIFT';
+        if (this.nyGiftClaimed) {
+          this.nyNotifCta.textContent = 'VIEW';
+        } else if (!loggedIn) {
+          this.nyNotifCta.textContent = 'LOGIN';
+        } else {
+          this.nyNotifCta.textContent = 'GIFT';
+        }
         this.nyNotifCta.classList.toggle('is-claimed', this.nyGiftClaimed);
+        this.nyNotifCta.classList.toggle('is-login-req', !this.nyGiftClaimed && !loggedIn);
+      }
+      if (this.nyClaimGiftBtn) {
+        this.nyClaimGiftBtn.disabled = this.nyGiftClaimed;
+        if (this.nyGiftClaimed) {
+          this.nyClaimGiftBtn.textContent = 'CLAIMED ✓';
+        } else if (!loggedIn) {
+          this.nyClaimGiftBtn.textContent = 'Login to Receive Gift';
+        } else {
+          this.nyClaimGiftBtn.textContent = 'CLAIM';
+        }
+        this.nyClaimGiftBtn.classList.toggle('is-login-req', !this.nyGiftClaimed && !loggedIn);
+      }
+      if (this.nyGiftBox) {
+        this.nyGiftBox.classList.toggle('needs-login', !this.nyGiftClaimed && !loggedIn);
       }
       this._renderLiveEventsInMenu();
     }
 
     _renderLiveEventsInMenu() {
       if (!this.liveEventsMount || !window.DT_LiveOps) return;
+      const loggedIn = this._isCloudLoggedIn();
       const events = window.DT_LiveOps.getActiveLiveEvents();
       if (!events.length) {
         this.liveEventsMount.innerHTML = '';
@@ -1532,7 +1561,12 @@
       }
       this.liveEventsMount.innerHTML = events.map((ev) => {
         const claimed = window.DT_LiveOps.isEventClaimed(ev.id);
-        const cta = claimed ? 'DONE ✓' : this._escapeHtml(ev.cta || 'CLAIM');
+        const hasReward = (Math.floor(Number(ev.rewardCoins) || 0) > 0) ||
+          (Array.isArray(ev.unlockCostumeIds) && ev.unlockCostumeIds.length > 0);
+        const needsLogin = hasReward && !claimed && !loggedIn;
+        const cta = claimed
+          ? 'DONE ✓'
+          : (needsLogin ? 'LOGIN' : this._escapeHtml(ev.cta || 'CLAIM'));
         return `
           <button class="notif-event-card notif-live-card" type="button" role="menuitem" data-live-id="${this._escapeHtml(ev.id)}">
             <span class="notif-event-icon" aria-hidden="true">${this._escapeHtml(ev.icon || '🎁')}</span>
@@ -1540,7 +1574,7 @@
               <strong>${this._escapeHtml(ev.title || 'Live Event')}</strong>
               <small>${this._escapeHtml(ev.subtitle || '')}</small>
             </span>
-            <span class="notif-event-cta ${claimed ? 'is-claimed' : ''}">${cta}</span>
+            <span class="notif-event-cta ${claimed ? 'is-claimed' : ''}${needsLogin ? ' is-login-req' : ''}">${cta}</span>
           </button>
         `;
       }).join('');
@@ -1560,22 +1594,29 @@
         this.notifBellBtn.setAttribute('aria-expanded', 'false');
         this.notifBellBtn.classList.remove('is-open');
       }
-      triggerHaptic('bonus');
+      triggerHaptic('tap');
       const already = window.DT_LiveOps.isEventClaimed(ev.id);
+      const bonus = Math.max(0, Math.floor(Number(ev.rewardCoins) || 0));
+      const hasCostumes = Array.isArray(ev.unlockCostumeIds) && ev.unlockCostumeIds.length > 0;
+      if (!already && (bonus > 0 || hasCostumes) && !this._isCloudLoggedIn()) {
+        this.openCloudSave('Sign in or save your account to receive this gift!');
+        return;
+      }
+      triggerHaptic('bonus');
       if (!already) {
         let granted = false;
-        const bonus = Math.max(0, Math.floor(Number(ev.rewardCoins) || 0));
         if (bonus > 0) {
           this.addCoins(bonus, `live_${ev.id}`);
           granted = true;
         }
-        if (Array.isArray(ev.unlockCostumeIds) && ev.unlockCostumeIds.length) {
+        if (hasCostumes) {
           ev.unlockCostumeIds.forEach((cid) => this.ownedCostumes.add(cid));
           this._saveOwnedCostumes();
           granted = true;
         }
         if (granted) {
           window.DT_LiveOps.markEventClaimed(ev.id);
+          this._scheduleCloudSync(400);
           audio.playEndingFanfare();
           this._spawnBurst(this.orb.x, this.orb.y - 36, ['#ffe066', '#ff7aa2', '#7cc4fa', '#ffffff'], 26, 80, 220, 'star');
         }
@@ -1707,10 +1748,6 @@
 
     openNyEvent() {
       if (!this.nyEventOverlay) return;
-      if (this.nyClaimGiftBtn) {
-        this.nyClaimGiftBtn.disabled = this.nyGiftClaimed;
-        this.nyClaimGiftBtn.textContent = this.nyGiftClaimed ? 'CLAIMED ✓' : 'CLAIM';
-      }
       this._syncNotifDots();
       if (this.nyEventItemsGrid && window.DT_Wardrobe) {
         const items = window.DT_Wardrobe.WARDROBE_ITEMS.filter((it) => it.event === '2027');
@@ -1742,6 +1779,12 @@
 
     claimNyEventGift() {
       if (this.nyGiftClaimed) return;
+      if (!this._isCloudLoggedIn()) {
+        this._pendingNyGiftOpen = true;
+        this.closeNyEvent();
+        this.openCloudSave('Sign in or save your account to receive the 2027 gift!');
+        return;
+      }
       this.nyGiftClaimed = true;
       this._saveNyGiftClaimed();
       if (window.DT_Wardrobe && Array.isArray(window.DT_Wardrobe.WARDROBE_ITEMS)) {
@@ -1751,11 +1794,9 @@
       }
       this._saveOwnedCostumes();
       this.addCoins(100, 'ny2027');
+      this._scheduleCloudSync(400);
       if (this.nyGiftDot) this.nyGiftDot.classList.add('hidden');
-      if (this.nyClaimGiftBtn) {
-        this.nyClaimGiftBtn.disabled = true;
-        this.nyClaimGiftBtn.textContent = 'CLAIMED ✓';
-      }
+      this._syncNotifDots();
       audio.playEndingFanfare();
       triggerHaptic('bonus');
       this._spawnBurst(this.orb.x, this.orb.y - 40, ['#ffe066', '#ff7aa2', '#7cc4fa', '#a792f2', '#ffffff'], 34, 90, 260, 'star');
@@ -5459,11 +5500,12 @@
       if (this.cloudResetView && !this.cloudResetView.classList.contains('hidden')) {
         if (this.cloudAuthView) this.cloudAuthView.classList.add('hidden');
       }
+      this._syncNotifDots();
     }
 
-    openCloudSave() {
+    openCloudSave(hintMessage) {
       if (!this.cloudSaveOverlay) return;
-      this._setCloudStatus(this.cloudStatus, '', '');
+      this._setCloudStatus(this.cloudStatus, hintMessage || '', hintMessage ? 'loading' : '');
       this._setCloudStatus(this.cloudAccountStatus, '', '');
       if (!this.cloudSession) {
         this._setCloudAuthMode(this.cloudAuthMode || 'signup');
@@ -5473,6 +5515,7 @@
     }
 
     closeCloudSave() {
+      this._pendingNyGiftOpen = false;
       if (this.cloudSaveOverlay) this.cloudSaveOverlay.classList.add('hidden');
     }
 
@@ -5756,6 +5799,10 @@
           res.isNew ? 'Signed in with Google & saved!' : 'Welcome back! Google progress restored.',
           'ok'
         );
+        if (this._pendingNyGiftOpen) {
+          this.closeCloudSave();
+          this.openNyEvent();
+        }
       } catch (err) {
         this._setCloudStatus(this.cloudStatus, err && err.message ? err.message : 'Google sign-in failed.', '');
       } finally {
@@ -5798,6 +5845,10 @@
           this.cloudAuthMode === 'signup' ? 'Account created & journey saved!' : 'Welcome back! Progress restored.',
           'ok'
         );
+        if (this._pendingNyGiftOpen) {
+          this.closeCloudSave();
+          this.openNyEvent();
+        }
       } catch (err) {
         this._setCloudStatus(this.cloudStatus, err && err.message ? err.message : 'Could not connect.', '');
       } finally {

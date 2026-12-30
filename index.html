@@ -68,7 +68,7 @@
   </script>
 
   <script src="src/loader.js?v=1.0.1"></script>
-  <link rel="stylesheet" href="landing.css?v=1.7.4" />
+  <link rel="stylesheet" href="landing.css?v=1.7.5" />
   <!-- Firebase Analytics -->
   <script type="module" src="src/analytics.js"></script>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9045780182822407"
@@ -118,8 +118,8 @@
       <span class="brand-name">Don't Touch Cute</span>
     </a>
     <div class="nav-right-actions">
-      <div id="homeLangMount"></div>
       <a class="nav-play" href="play.html" data-i18n="nav_play">Play Web</a>
+      <div id="homeLangMount"></div>
     </div>
   </header>
 
@@ -402,6 +402,17 @@
       } else {
         window.addEventListener('load', pushVisibleAds);
       }
+    })();
+  </script>
+  <script>
+    (function () {
+      var nav = document.querySelector('.site-nav');
+      if (!nav) return;
+      var syncNav = function () {
+        nav.classList.toggle('is-scrolled', window.scrollY > 8);
+      };
+      syncNav();
+      window.addEventListener('scroll', syncNav, { passive: true });
     })();
   </script>
 </body>
